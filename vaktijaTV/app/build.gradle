@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace 'com.islamictv.display.customer2'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.islamictv.vaktija.tv"
         minSdk 21
-        targetSdk 35
-        versionCode 15
-        versionName "1.15"
+        targetSdk 36
+        versionCode 16
+        versionName "1.16"
     }
 
     buildTypes {

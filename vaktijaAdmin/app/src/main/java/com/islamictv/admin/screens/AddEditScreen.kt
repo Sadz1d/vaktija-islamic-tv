@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -113,6 +114,8 @@ fun AddEditScreen(
     var active by remember { mutableStateOf(true) }
     var imageUrl by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    // Prikaz na TV-u: samo slika (false) ili tekst, sa slikom ili bez nje (true)
+    var isTextMode by remember { mutableStateOf(false) }
     var existingItem by remember { mutableStateOf<ContentItem?>(null) }
 // Image picker launcher
     val imagePickerLauncher = rememberLauncherForActivityResult(
@@ -148,6 +151,7 @@ fun AddEditScreen(
                 duration = item.duration.toString()
                 active = item.active
                 imageUrl = item.imageUrl
+                isTextMode = item.arabicText.isNotBlank() || item.bosnianText.isNotBlank()
             }
 
             isLoading = false
@@ -222,10 +226,32 @@ fun AddEditScreen(
 
 
 
+                // Picture or text
+                Text("Prikaz na TV-u", fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !isTextMode,
+                        onClick = { isTextMode = false },
+                        label = { Text("Slika") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = isTextMode,
+                        onClick = { isTextMode = true },
+                        label = { Text("Tekst") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Divider()
+
                 // IMAGE UPLOAD SECTION (only for announcements)
                 if (type == "announcement") {
                     Text(
-                        "Slika",
+                        if (isTextMode) "Slika (opciono)" else "Slika",
                         fontSize = 16.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -298,28 +324,38 @@ fun AddEditScreen(
 
                     Divider()
                 }
+                // TEXT SECTION (only in text mode)
+                if (isTextMode) {
+                    Text("Tekst", fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Unesite arapski, bosanski ili oba teksta",
+                        fontSize = 12.sp,
+                        color = Color.Gray
+                    )
+
+                    // Arabic text
+                    OutlinedTextField(
+                        value = arabicText,
+                        onValueChange = { arabicText = it },
+                        label = { Text("Arapski tekst") },
+                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 8
+                    )
+
+                    // Bosnian text
+                    OutlinedTextField(
+                        value = bosnianText,
+                        onValueChange = { bosnianText = it },
+                        label = { Text("Bosanski tekst") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 8,
+                        supportingText = { Text("Za duži tekst povećajte trajanje") }
+                    )
+                }
 /**
-                // Arabic text
-                OutlinedTextField(
-                    value = arabicText,
-                    onValueChange = { arabicText = it },
-                    label = { Text("Arapski tekst") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 8,
-                    supportingText = { Text("Opciono - ostavite prazno za obavještenja") }
-                )
-
-                // Bosnian text
-                OutlinedTextField(
-                    value = bosnianText,
-                    onValueChange = { bosnianText = it },
-                    label = { Text("Bosanski tekst / Prijevod") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 8
-                )
-
                 // Reference
                 OutlinedTextField(
                     value = reference,
@@ -382,8 +418,12 @@ fun AddEditScreen(
                                 snackbarHostState.showSnackbar("Referenca je obavezna!")
                                 return@launch
                             }**/
-                            if (selectedImageUri == null && imageUrl.isEmpty()) {
+                            if (!isTextMode && selectedImageUri == null && imageUrl.isEmpty()) {
                                 snackbarHostState.showSnackbar("Slika je obavezna!")
+                                return@launch
+                            }
+                            if (isTextMode && arabicText.isBlank() && bosnianText.isBlank()) {
+                                snackbarHostState.showSnackbar("Unesite arapski ili bosanski tekst!")
                                 return@launch
                             }
                             val durationInt = duration.toIntOrNull() ?: 15
@@ -417,8 +457,8 @@ fun AddEditScreen(
                             val item = ContentItem(
                                 id = existingItem?.id ?: "",
                                 type = type,
-                                arabicText = arabicText,
-                                bosnianText = bosnianText,
+                                arabicText = if (isTextMode) arabicText.trim() else "",
+                                bosnianText = if (isTextMode) bosnianText.trim() else "",
                                 reference = reference,
                                 duration = durationInt,
                                 timestamp = existingItem?.timestamp ?: System.currentTimeMillis(),

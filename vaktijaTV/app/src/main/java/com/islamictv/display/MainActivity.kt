@@ -1,10 +1,13 @@
 package com.islamictv.display
 
 import android.content.res.Resources
+import android.icu.util.IslamicCalendar
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -466,6 +469,8 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
     val cityName = remember { TVDzamatConfig.getCityName(context) }
     var currentTime by remember { mutableStateOf(getCurrentTime()) }
     var currentDate by remember { mutableStateOf(getCurrentDateBosnian()) }
+    var hijriDate by remember { mutableStateOf(getCurrentDateHijri()) }
+    var showHijriDate by remember { mutableStateOf(false) }
     var prayerTimes by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
     var nextPrayer by remember { mutableStateOf<PrayerTime?>(null) }
     var countdownText by remember { mutableStateOf("") }
@@ -482,16 +487,18 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
                 val next = if (i < prayerTimes.size - 1) prayerTimes[i + 1] else prayerTimes[0]
                 val prayerMinutes = getTimeInMinutes(current.time)
                 val nextMinutes = getTimeInMinutes(next.time)
+                // Zadnji vakat (jacija) završava sljedeće jutro, pa prelazi preko ponoći
                 val isCurrentPrayer = if (nextMinutes > prayerMinutes) {
                     currentMinutes >= prayerMinutes && currentMinutes < nextMinutes
-                } else { currentMinutes < nextMinutes }
+                } else { currentMinutes >= prayerMinutes || currentMinutes < nextMinutes }
                 if (isCurrentPrayer) {
                     foundNext = next
-                    val remainingMinutes = nextMinutes - currentMinutes
-                    val hours = remainingMinutes / 60
-                    val minutes = (remainingMinutes % 60) - 1
-                    val seconds = 59 - now.get(Calendar.SECOND)
-                    countdownText = "Za: %02d:%02d:%02d".format(hours, minutes, seconds)
+                    val nowSeconds = currentMinutes * 60 + now.get(Calendar.SECOND)
+                    var remainingSeconds = nextMinutes * 60 - nowSeconds
+                    if (remainingSeconds < 0) remainingSeconds += 24 * 60 * 60 // sljedeći vakat je sutra
+                    countdownText = "Za: %02d:%02d:%02d".format(
+                        remainingSeconds / 3600, (remainingSeconds % 3600) / 60, remainingSeconds % 60
+                    )
                     break
                 }
             }
@@ -523,7 +530,12 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
     }
 
     LaunchedEffect(Unit) {
-        while (true) { delay(1000); currentTime = getCurrentTime(); currentDate = getCurrentDateBosnian() }
+        while (true) { delay(1000); currentTime = getCurrentTime(); currentDate = getCurrentDateBosnian(); hijriDate = getCurrentDateHijri() }
+    }
+
+    // Gregorijanski i hidžretski datum se smjenjuju u istom redu
+    LaunchedEffect(Unit) {
+        while (true) { delay(DATE_SWITCH_MILLIS); showHijriDate = !showHijriDate }
     }
 
     LaunchedEffect(Unit) {
@@ -542,7 +554,19 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
             Text("مواقيت الصلاة", fontSize = if (isFullScreen) dims.arabicTitleFullSp.sp else dims.arabicTitleSp.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Text("Vaktija - $cityName", fontSize =if (isFullScreen) dims.cityTitleFullSp.sp else  dims.cityTitleSp.sp, fontWeight = FontWeight.Medium, color = Color(0xFFB7E4C7))
             Text(currentTime, fontSize = if (isFullScreen) dims.clockFullSp.sp else dims.clockSp.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD8F3DC))
-            Text(currentDate, fontSize = if (isFullScreen) dims.dateFullSp.sp else dims.dateSp.sp, color = Color(0xFFB7E4C7))
+            Crossfade(
+                targetState = showHijriDate && hijriDate != null,
+                modifier = Modifier.fillMaxWidth(),
+                label = "date"
+            ) { hijri ->
+                Text(
+                    if (hijri) hijriDate.orEmpty() else currentDate,
+                    fontSize = if (isFullScreen) dims.dateFullSp.sp else dims.dateSp.sp,
+                    color = Color(0xFFB7E4C7),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(dims.headerSpacerDp.dp))
@@ -685,48 +709,81 @@ fun IslamicContentPanel(
     if (contentItems.isEmpty()) return
     val currentContent = contentItems.getOrNull(currentIndex) ?: return
 
-    Column(modifier = modifier.background(Color(0xFF1B4332)), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (currentContent.imageUrl.isNotEmpty()) {
-                val displayUrl = currentContent.imageUrl.replace("https://", "http://")
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AsyncImage(
-                        model = displayUrl,
-                        contentDescription = "Slika obavještenja",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                        onLoading = { Log.d("ImageLoad", "Loading: $displayUrl") },
-                        onSuccess = { Log.d("ImageLoad", "✅ Success") },
-                        onError = { error -> Log.e("ImageLoad", "❌ Error: ${error.result.throwable.message}") }
-                    )
-                }
+    val arabicText = currentContent.arabicText.trim()
+    val bosnianText = currentContent.bosnianText.trim()
+    val hasImage = currentContent.imageUrl.isNotEmpty()
+    val hasText = arabicText.isNotEmpty() || bosnianText.isNotEmpty()
+
+    BoxWithConstraints(modifier = modifier.background(Color(0xFF1B4332))) {
+        // Uz sliku tekst zauzima najviše ovoliko, ostatak ostaje slici
+        val textMaxHeight = maxHeight * 0.6f
+
+        Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (hasImage) {
+                // Bez teksta slika zauzima cijeli panel
+                AnnouncementImage(
+                    imageUrl = currentContent.imageUrl,
+                    modifier = if (hasText) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxSize()
+                )
             }
-            Column {
-                if (currentContent.arabicText.isNotEmpty()) {
-                    ScrollableTextCard(
-                        text = currentContent.arabicText,
-                        fontSize = dims.arabicScrollSp.sp,
-                        lineHeight = dims.arabicScrollLineSp.sp,
-                        containerColor = Color(0xFF2D6A4F),
-                        textColor = Color.White,
-                        maxHeightDp = dims.scrollCardMaxHeightDp
-                    )
-                }
-                if (currentContent.bosnianText.isNotEmpty()) {
-                    ScrollableTextCard(
-                        text = currentContent.bosnianText,
-                        fontSize = dims.bosnianScrollSp.sp,
-                        lineHeight = dims.bosnianScrollLineSp.sp,
-                        containerColor = Color(0xFF40916C),
-                        textColor = Color(0xFFD8F3DC),
-                        maxHeightDp = dims.scrollCardMaxHeightDp
-                    )
+            if (hasText) {
+                // key: skrolanje kreće ispočetka za svaki novi sadržaj
+                key(currentContent.id) {
+                    Column(
+                        modifier = (if (hasImage) Modifier.heightIn(max = textMaxHeight) else Modifier.weight(1f))
+                            .fillMaxWidth()
+                            .padding(dims.panelPaddingDp.dp),
+                        verticalArrangement = Arrangement.spacedBy(dims.cardSpacingDp.dp)
+                    ) {
+                        // Bez slike arapski i bosanski dijele cijelu visinu (gore / dolje)
+                        if (arabicText.isNotEmpty()) {
+                            ScrollableTextCard(
+                                text = arabicText,
+                                fontSize = dims.arabicScrollSp.sp,
+                                lineHeight = dims.arabicScrollLineSp.sp,
+                                containerColor = Color(0xFF2D6A4F),
+                                textColor = Color.White,
+                                durationSeconds = currentContent.duration,
+                                fillHeight = !hasImage,
+                                modifier = Modifier.weight(1f, fill = !hasImage)
+                            )
+                        }
+                        if (bosnianText.isNotEmpty()) {
+                            ScrollableTextCard(
+                                text = bosnianText,
+                                fontSize = dims.bosnianScrollSp.sp,
+                                lineHeight = dims.bosnianScrollLineSp.sp,
+                                containerColor = Color(0xFF40916C),
+                                textColor = Color(0xFFD8F3DC),
+                                durationSeconds = currentContent.duration,
+                                fillHeight = !hasImage,
+                                modifier = Modifier.weight(1f, fill = !hasImage)
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Announcement image
+// ---------------------------------------------------------------------------
+
+@Composable
+fun AnnouncementImage(imageUrl: String, modifier: Modifier = Modifier) {
+    val displayUrl = imageUrl.replace("https://", "http://")
+    Box(modifier = modifier) {
+        AsyncImage(
+            model = displayUrl,
+            contentDescription = "Slika obavještenja",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+            onLoading = { Log.d("ImageLoad", "Loading: $displayUrl") },
+            onSuccess = { Log.d("ImageLoad", "✅ Success") },
+            onError = { error -> Log.e("ImageLoad", "❌ Error: ${error.result.throwable.message}") }
+        )
     }
 }
 
@@ -741,19 +798,40 @@ fun ScrollableTextCard(
     lineHeight: TextUnit,
     containerColor: Color,
     textColor: Color,
-    maxHeightDp: Int = 260
+    durationSeconds: Long,
+    fillHeight: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val maxScroll = scrollState.maxValue
+
+    // TV nema dodir, pa se dugačak tekst sam skrola unutar trajanja obavještenja
+    LaunchedEffect(maxScroll, durationSeconds) {
+        if (maxScroll <= 0 || maxScroll == Int.MAX_VALUE) return@LaunchedEffect
+        val scrollMillis = ((durationSeconds - 5) * 1000L).coerceAtLeast(4000L).toInt()
+        while (true) {
+            delay(3000)
+            scrollState.animateScrollTo(maxScroll, animationSpec = tween(scrollMillis, easing = LinearEasing))
+            delay(2000)
+            scrollState.animateScrollTo(0, animationSpec = tween(1500, easing = LinearEasing))
+        }
+    }
+
     Card(
-        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeightDp.dp),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = containerColor)
     ) {
-        Box(modifier = Modifier.padding(24.dp).verticalScroll(scrollState)) {
-            Text(
-                text = text, fontSize = fontSize, lineHeight = lineHeight,
-                textAlign = TextAlign.Center, color = textColor,
-                modifier = Modifier.fillMaxWidth()
-            )
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = fillHeight).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(modifier = Modifier.verticalScroll(scrollState)) {
+                Text(
+                    text = text, fontSize = fontSize, lineHeight = lineHeight,
+                    textAlign = TextAlign.Center, color = textColor,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -782,6 +860,25 @@ fun getCurrentDateBosnian(): String {
         else -> ""
     }
     return "${dayOfWeek}, ${calendar.get(Calendar.DAY_OF_MONTH)}. $monthName ${calendar.get(Calendar.YEAR)}."
+}
+
+const val DATE_SWITCH_MILLIS = 12_000L
+
+private val HIJRI_MONTHS = listOf(
+    "Muharrem", "Safer", "Rebiu-l-evvel", "Rebiu-l-ahir", "Džumade-l-ula", "Džumade-l-uhra",
+    "Redžeb", "Ša'ban", "Ramazan", "Ševval", "Zu-l-ka'de", "Zu-l-hidždže"
+)
+
+// Vraća null na Androidu starijem od 7.0 (tada se prikazuje samo gregorijanski datum)
+fun getCurrentDateHijri(): String? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
+    val calendar = IslamicCalendar()
+    calendar.calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
+    calendar.timeInMillis = System.currentTimeMillis()
+    val day = calendar.get(IslamicCalendar.DAY_OF_MONTH)
+    val month = HIJRI_MONTHS[calendar.get(IslamicCalendar.MONTH)]
+    val year = calendar.get(IslamicCalendar.YEAR)
+    return "$day. $month $year. h."
 }
 
 fun getTimeInMinutes(time: String): Int {
