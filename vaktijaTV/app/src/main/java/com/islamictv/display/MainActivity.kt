@@ -469,6 +469,7 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
     val cityName = remember { TVDzamatConfig.getCityName(context) }
     var currentTime by remember { mutableStateOf(getCurrentTime()) }
     var currentDate by remember { mutableStateOf(getCurrentDateBosnian()) }
+    var hijriOffset by remember { mutableStateOf(0) }
     var hijriDate by remember { mutableStateOf(getCurrentDateHijri()) }
     var showHijriDate by remember { mutableStateOf(false) }
     var prayerTimes by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
@@ -530,7 +531,16 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
     }
 
     LaunchedEffect(Unit) {
-        while (true) { delay(1000); currentTime = getCurrentTime(); currentDate = getCurrentDateBosnian(); hijriDate = getCurrentDateHijri() }
+        while (true) { delay(1000); currentTime = getCurrentTime(); currentDate = getCurrentDateBosnian(); hijriDate = getCurrentDateHijri(hijriOffset) }
+    }
+
+    // Ručna korekcija hidžretskog datuma (-1 / 0 / +1 dan) iz Firebasea: /dzamije/{id}/hijriOffset
+    LaunchedEffect(Unit) {
+        val id = TVDzamatConfig.getDzamijaId(context) ?: return@LaunchedEffect
+        FirebaseContentManager(id).getHijriOffset().collect {
+            hijriOffset = it
+            hijriDate = getCurrentDateHijri(it)
+        }
     }
 
     // Gregorijanski i hidžretski datum se smjenjuju u istom redu
@@ -870,11 +880,13 @@ private val HIJRI_MONTHS = listOf(
 )
 
 // Vraća null na Androidu starijem od 7.0 (tada se prikazuje samo gregorijanski datum)
-fun getCurrentDateHijri(): String? {
+// offsetDays: ručna korekcija iz Firebasea (npr. -1 ako je izračun dan ispred zvaničnog kalendara)
+fun getCurrentDateHijri(offsetDays: Int = 0): String? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
     val calendar = IslamicCalendar()
     calendar.calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
     calendar.timeInMillis = System.currentTimeMillis()
+    if (offsetDays != 0) calendar.add(IslamicCalendar.DAY_OF_MONTH, offsetDays)
     val day = calendar.get(IslamicCalendar.DAY_OF_MONTH)
     val month = HIJRI_MONTHS[calendar.get(IslamicCalendar.MONTH)]
     val year = calendar.get(IslamicCalendar.YEAR)

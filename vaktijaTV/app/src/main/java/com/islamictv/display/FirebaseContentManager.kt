@@ -33,6 +33,25 @@ class FirebaseContentManager(private val dzamijaId: String) {
         .child(dzamijaId)
         .child("content")
 
+    // Optional manual correction of the Hijri date (in days), read from /dzamije/{dzamijaId}/hijriOffset.
+    // Missing, invalid or unreadable value = 0 (no correction). Allowed: -1, 0, 1.
+    fun getHijriOffset(): Flow<Int> = callbackFlow {
+        val offsetRef = database.getReference("dzamije").child(dzamijaId).child("hijriOffset")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val offset = (snapshot.value as? Number)?.toInt() ?: 0
+                trySend(offset.coerceIn(-1, 1))
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.e("FirebaseContent", "hijriOffset error: ${error.message}")
+                trySend(0)
+            }
+        }
+        offsetRef.addValueEventListener(listener)
+        awaitClose { offsetRef.removeEventListener(listener) }
+    }
+
     fun getActiveContent(): Flow<List<ContentItem>> = callbackFlow {
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
