@@ -1,6 +1,5 @@
 package com.islamictv.display
 
-import android.content.res.Resources
 import android.icu.util.IslamicCalendar
 import android.os.Build
 import android.os.Bundle
@@ -23,9 +22,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +40,7 @@ import coil.ImageLoaderFactory
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.clickable
+import kotlin.math.min
 
 class MainActivity : ComponentActivity(), ImageLoaderFactory {
 
@@ -59,102 +61,69 @@ class MainActivity : ComponentActivity(), ImageLoaderFactory {
 }
 
 // ---------------------------------------------------------------------------
-// Detekcija rezolucije
+// Skaliranje za sve TV-ove
 // ---------------------------------------------------------------------------
 
-enum class ScreenClass { TV_4K, TV_1080P, TV_720P }
+// Cijeli UI se crta na "virtuelnom" platnu od 960x540 dp (Android TV standard),
+// koje se zatim rastegne na stvarni ekran. Tako sve zauzima isti procenat ekrana
+// na 720p, 1080p i 4K, bez obzira koju gustinu (density) TV prijavi.
+private const val DESIGN_WIDTH_DP = 960f
+private const val DESIGN_HEIGHT_DP = 540f
 
 @Composable
-fun rememberScreenClass(): ScreenClass {
-    val realWidthPx = Resources.getSystem().displayMetrics.widthPixels
+fun ScaledForTV(content: @Composable () -> Unit) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val density = min(
+            this.constraints.maxWidth / DESIGN_WIDTH_DP,
+            this.constraints.maxHeight / DESIGN_HEIGHT_DP
+        )
+        Log.d("ScreenDebug", "px=${constraints.maxWidth}x${constraints.maxHeight}, TV density=${LocalDensity.current.density}, naš density=$density")
 
-    Log.d("ScreenDebug", "REAL widthPx=$realWidthPx")
-
-    return remember(realWidthPx) {
-        when {
-            realWidthPx >= 3000 -> ScreenClass.TV_4K
-            realWidthPx >= 1800 -> ScreenClass.TV_1080P
-            else -> ScreenClass.TV_720P
-        }
+        CompositionLocalProvider(
+            LocalDensity provides Density(density = density, fontScale = 1f),
+            // Visina reda prati veličinu fonta (Material default je fiksnih 24sp)
+            LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified),
+            content = content
+        )
     }
 }
 
 // ---------------------------------------------------------------------------
-// Dimenzije po rezoluciji
+// Dimenzije (u dp/sp na platnu 960x540) - ovdje mijenjaj veličine
 // ---------------------------------------------------------------------------
 
 data class TVDimensions(
-    val arabicTitleSp: Int,
-    val arabicTitleFullSp: Int,
-    val cityTitleSp: Int,
-    val cityTitleFullSp: Int,
-    val clockSp: Int,
-    val clockFullSp: Int,
-    val dateSp: Int,
-    val dateFullSp: Int,
-    val prayerArabicSp: Int,
-    val prayerArabicFullSp: Int,
-    val prayerBosnianSp: Int,
-    val prayerBosnianFullSp: Int,
-    val prayerTimeSp: Int,
-    val prayerTimeFullSp: Int,
-    val countdownSp: Int,
-    val countdownFullSp: Int,
-    val loadingTextSp: Int,
-    val setupTitleSp: Int,
-    val setupBodySp: Int,
-    val panelPaddingDp: Int,
-    val cardSpacingDp: Int,
-    val cardPaddingHDp: Int,
-    val cardPaddingVDp: Int,
-    val headerSpacerDp: Int,
-    val scrollCardMaxHeightDp: Int,
-    val arabicScrollSp: Int,
-    val arabicScrollLineSp: Int,
-    val bosnianScrollSp: Int,
-    val bosnianScrollLineSp: Int
+    val arabicTitleSp: Int = 20,
+    val arabicTitleFullSp: Int = 30,
+    val cityTitleSp: Int = 22,
+    val cityTitleFullSp: Int = 30,
+    val clockSp: Int = 56,
+    val clockFullSp: Int = 80,
+    val dateSp: Int = 18,
+    val dateFullSp: Int = 26,
+    val prayerArabicSp: Int = 22,
+    val prayerArabicFullSp: Int = 28,
+    val prayerBosnianSp: Int = 22,
+    val prayerBosnianFullSp: Int = 26,
+    val prayerTimeSp: Int = 28,
+    val prayerTimeFullSp: Int = 38,
+    val countdownSp: Int = 14,
+    val countdownFullSp: Int = 18,
+    val loadingTextSp: Int = 22,
+    val setupTitleSp: Int = 24,
+    val setupBodySp: Int = 16,
+    val panelPaddingDp: Int = 16,
+    val cardSpacingDp: Int = 7,
+    val cardPaddingHDp: Int = 16,
+    val cardPaddingVDp: Int = 0,
+    val headerSpacerDp: Int = 10,
+    val arabicScrollSp: Int = 28,
+    val arabicScrollLineSp: Int = 44,
+    val bosnianScrollSp: Int = 22,
+    val bosnianScrollLineSp: Int = 30
 )
 
-fun dimensionsFor(screen: ScreenClass): TVDimensions = when (screen) {
-    ScreenClass.TV_4K -> TVDimensions(
-        arabicTitleSp = 36,arabicTitleFullSp = 40, cityTitleSp = 28,cityTitleFullSp = 32, clockSp = 60,clockFullSp = 70, dateSp = 25,dateFullSp = 30,
-        prayerArabicSp = 26,prayerArabicFullSp = 34, prayerBosnianSp = 24,prayerBosnianFullSp = 30,
-        prayerTimeSp = 28, prayerTimeFullSp = 36,
-        countdownSp = 18, countdownFullSp = 25,
-        loadingTextSp = 24, setupTitleSp = 28, setupBodySp = 18,
-        panelPaddingDp = 24, cardSpacingDp = 12,
-        cardPaddingHDp = 16, cardPaddingVDp = 10, headerSpacerDp = 24,
-        scrollCardMaxHeightDp = 260,
-        arabicScrollSp = 26, arabicScrollLineSp = 40,
-        bosnianScrollSp = 22, bosnianScrollLineSp = 32
-    )
-    ScreenClass.TV_1080P -> TVDimensions(
-        arabicTitleSp = 20,arabicTitleFullSp = 25, cityTitleSp = 24,cityTitleFullSp = 27, clockSp = 48,clockFullSp = 58, dateSp = 20,dateFullSp = 25,
-        prayerArabicSp = 18,prayerArabicFullSp = 34, prayerBosnianSp = 16,prayerBosnianFullSp = 22,
-        prayerTimeSp = 22, prayerTimeFullSp = 30,
-        countdownSp = 13, countdownFullSp = 20,
-        loadingTextSp = 17, setupTitleSp = 21, setupBodySp = 15,
-        panelPaddingDp = 15, cardSpacingDp = 8,
-        cardPaddingHDp = 11, cardPaddingVDp = 7, headerSpacerDp = 15,
-        scrollCardMaxHeightDp = 160,
-        arabicScrollSp = 17, arabicScrollLineSp = 27,
-        bosnianScrollSp = 15, bosnianScrollLineSp = 23
-    )
-    ScreenClass.TV_720P -> TVDimensions(
-        arabicTitleSp = 22,arabicTitleFullSp = 25, cityTitleSp = 24,cityTitleFullSp = 27, clockSp = 48,clockFullSp = 68, dateSp = 22,dateFullSp = 25,
-        prayerArabicSp = 18,prayerArabicFullSp = 34, prayerBosnianSp = 16,prayerBosnianFullSp = 22,
-        prayerTimeSp = 21, prayerTimeFullSp = 30,
-        countdownSp = 13, countdownFullSp = 20,
-        loadingTextSp = 17, setupTitleSp = 21, setupBodySp = 15,
-        panelPaddingDp = 15, cardSpacingDp = 8,
-        cardPaddingHDp = 11, cardPaddingVDp = 7, headerSpacerDp = 15,
-        scrollCardMaxHeightDp = 160,
-        arabicScrollSp = 17, arabicScrollLineSp = 27,
-        bosnianScrollSp = 15, bosnianScrollLineSp = 23
-    )
-}
-
-val LocalTVDimensions = compositionLocalOf { dimensionsFor(ScreenClass.TV_4K) }
+val LocalTVDimensions = compositionLocalOf { TVDimensions() }
 
 // ---------------------------------------------------------------------------
 // Root composable
@@ -163,14 +132,9 @@ val LocalTVDimensions = compositionLocalOf { dimensionsFor(ScreenClass.TV_4K) }
 @Composable
 fun TVApp() {
     val context = LocalContext.current
-    val screenClass = rememberScreenClass()
-    val dims = remember(screenClass) { dimensionsFor(screenClass) }
-
     var isConfigured by remember { mutableStateOf(TVDzamatConfig.isConfigured(context)) }
 
-    Log.d("ScreenClass", "Detected: $screenClass (clockSp=${dims.clockSp})")
-
-    CompositionLocalProvider(LocalTVDimensions provides dims) {
+    ScaledForTV {
         if (!isConfigured) {
             TVSetupScreen(onConfigured = { isConfigured = true })
         } else {
@@ -323,7 +287,7 @@ fun TVSetupScreen(onConfigured: () -> Unit) {
             colors = CardDefaults.cardColors(containerColor = Color(0xFF2D6A4F))
         ) {
             Column(
-                modifier = Modifier.padding(32.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -475,8 +439,6 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
     var prayerTimes by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
     var nextPrayer by remember { mutableStateOf<PrayerTime?>(null) }
     var countdownText by remember { mutableStateOf("") }
-    val scrollState = rememberScrollState()
-
     LaunchedEffect(prayerTimes) {
         if (prayerTimes.isEmpty()) return@LaunchedEffect
         while (true) {
@@ -548,17 +510,6 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
         while (true) { delay(DATE_SWITCH_MILLIS); showHijriDate = !showHijriDate }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            val maxScroll = scrollState.maxValue
-            if (maxScroll <= 0) { delay(1000); continue }
-            delay(2000)
-            scrollState.animateScrollTo(maxScroll, animationSpec = tween(12_000, easing = LinearEasing))
-            delay(2000)
-            scrollState.animateScrollTo(0, animationSpec = tween(1500, easing = LinearEasing))
-        }
-    }
-
     Column(modifier = modifier.background(Color(0xFF2D6A4F)).padding(dims.panelPaddingDp.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
             Text("مواقيت الصلاة", fontSize = if (isFullScreen) dims.arabicTitleFullSp.sp else dims.arabicTitleSp.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -611,7 +562,7 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
             }
         } else {
             Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(scrollState),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(dims.cardSpacingDp.dp)
             ) {
                 prayerTimes.forEach { prayer ->
@@ -619,6 +570,7 @@ fun PrayerTimesPanel(modifier: Modifier = Modifier, isFullScreen: Boolean = fals
                         prayer = prayer,
                         showCountdown = prayer == nextPrayer,
                         countdownText = countdownText,
+                        modifier = Modifier.weight(1f),
                         isFullScreen = false
                     )
                 }
@@ -657,7 +609,7 @@ fun PrayerTimeRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(prayer.arabicName, fontSize = if (isFullScreen) dims.prayerArabicFullSp.sp else dims.prayerArabicSp.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("  |  ", fontSize = if (isFullScreen) dims.prayerArabicFullSp.sp else  dims.prayerArabicSp.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD8F3DC))
-                Text(prayer.bosnianName, fontSize = if (isFullScreen) dims.prayerBosnianFullSp.sp else  dims.prayerBosnianSp.sp, color = Color(0xFFD8F3DC))
+                Text(prayer.bosnianName, fontSize = if (isFullScreen) dims.prayerBosnianFullSp.sp else  dims.prayerBosnianSp.sp, color = Color(0xFFD8F3DC), maxLines = 1)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
                 Text(
@@ -726,7 +678,7 @@ fun IslamicContentPanel(
 
     BoxWithConstraints(modifier = modifier.background(Color(0xFF1B4332))) {
         // Uz sliku tekst zauzima najviše ovoliko, ostatak ostaje slici
-        val textMaxHeight = maxHeight * 0.6f
+        val textMaxHeight = this.maxHeight * 0.6f
 
         Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (hasImage) {
@@ -832,7 +784,7 @@ fun ScrollableTextCard(
         colors = CardDefaults.cardColors(containerColor = containerColor)
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = fillHeight).padding(24.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = fillHeight).padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(modifier = Modifier.verticalScroll(scrollState)) {
